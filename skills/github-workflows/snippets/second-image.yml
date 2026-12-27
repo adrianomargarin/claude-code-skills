@@ -1,0 +1,63 @@
+# Jobs opcionais para buildar uma SEGUNDA imagem Docker (ex.: um gateway/sidecar
+# versionado junto do app), só quando um diretório vigiado mudou entre a tag atual
+# e a anterior. Cole estes dois jobs no lugar do marcador `# {{SECOND_IMAGE_JOBS}}`
+# em pre-release.yml / release.yml.
+# O `if` abaixo pula os jobs quando o pre-release nao bumpou (bumped == 'false');
+# no release.yml, onde o job bump nao expoe `bumped`, a condicao e sempre verdadeira.
+
+  check-{{SECOND_NAME}}:
+    needs: bump
+    if: needs.bump.outputs.bumped != 'false'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Verificar mudanças em {{SECOND_WATCH_PATH}}/
+        id: diff
+        run: |
+          TAGS=$(git -c versionsort.suffix=-rc tag --sort=-version:refname)
+          CURRENT=$(echo "$TAGS" | sed -n '1p')
+          PREV=$(echo "$TAGS" | sed -n '2p')
+
+          if [ -z "$PREV" ]; then
+            echo "Sem tag anterior — forçando build."
+            echo "changed=true" >> $GITHUB_OUTPUT
+          elif git diff --quiet "$PREV" "$CURRENT" -- {{SECOND_WATCH_PATH}}/; then
+            echo "Sem mudanças em {{SECOND_WATCH_PATH}}/ — pulando build."
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "Mudanças detectadas em {{SECOND_WATCH_PATH}}/."
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
+  build-{{SECOND_NAME}}:
+    needs: [bump, check-{{SECOND_NAME}}]
+    if: needs.check-{{SECOND_NAME}}.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Login no ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build e push da segunda imagem
+        uses: docker/build-push-action@v6
+        with:
+          context: {{SECOND_CONTEXT}}
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/{{SECOND_IMAGE}}:{{SECOND_IMAGE_TAG}}
+            ghcr.io/${{ github.repository_owner }}/{{SECOND_IMAGE}}:latest

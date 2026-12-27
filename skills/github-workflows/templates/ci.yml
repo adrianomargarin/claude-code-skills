@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  lint:
+    name: Linter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: '{{PYTHON_VERSION}}'
+
+      - name: Instalar linter
+        run: {{LINT_INSTALL}}
+
+      - name: Verificar código
+        run: {{LINT_CMD}}
+
+  test:
+    name: Testes & Coverage
+    runs-on: ubuntu-latest
+
+    # Serviços opcionais — remova o que o projeto não usar.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: {{DB_NAME}}
+          POSTGRES_USER: {{DB_USER}}
+          POSTGRES_PASSWORD: {{DB_PASSWORD}}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    env:
+      # {{TEST_ENV}} — variáveis exigidas pelos testes (settings, secrets fake, etc.)
+      SECRET_KEY: ci-secret-key
+      DEBUG: "True"
+      DATABASE_URL: postgres://{{DB_USER}}:{{DB_PASSWORD}}@localhost:5432/{{DB_NAME}}
+      REDIS_URL: redis://localhost:6379/1
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: '{{PYTHON_VERSION}}'
+
+      - name: Instalar dependências
+        run: {{DEPS_INSTALL}}
+
+      - name: Rodar testes com coverage
+        run: |
+          {{TEST_CMD}}
+
+      - name: Upload coverage.json
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-json
+          path: coverage.json
+
+  update-badges:
+    name: Atualizar badges
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-json
+
+      - name: Atualizar badges no README
+        run: |
+          TOTAL=$(python3 -c "import json; d=json.load(open('coverage.json')); print(int(d['totals']['percent_covered_display']))")
+          if [ "$TOTAL" -ge 90 ]; then COLOR="brightgreen"
+          elif [ "$TOTAL" -ge 75 ]; then COLOR="yellow"
+          else COLOR="red"
+          fi
+          sed -i "s|coverage-[0-9]*%25-[a-z]*|coverage-${TOTAL}%25-${COLOR}|g" README.md
+
+      - name: Commit e push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git diff --cached --quiet || git commit -m "chore: atualiza badge de coverage [skip ci]"
+          git push

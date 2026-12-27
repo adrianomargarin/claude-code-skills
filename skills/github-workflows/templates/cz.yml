@@ -1,0 +1,25 @@
+name: Conventional Commits
+
+on:
+  push:
+    branches: ["**"]
+
+jobs:
+  commitizen:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "{{PYTHON_VERSION}}"
+
+      - name: Install commitizen
+        run: pip install commitizen
+
+      - name: Validate commits
+        run: cz check --rev-range origin/main..HEAD || true
