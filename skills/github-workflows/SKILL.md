@@ -102,7 +102,7 @@ demais jobs pulados) em vez de ficar vermelho. Enquanto o projeto está em pre-r
 
 ## Secrets exigidos
 
-- `deploy.yml`: `SSH_HOST`, `SSH_USER`, `SSH_PASSWORD`, `SSH_PORT`.
+- `deploy.yml`: `SSH_HOST`, `SSH_USER`, `SSH_KEY` (chave privada; a pública vai no `~/.ssh/authorized_keys` do usuário de deploy no servidor) e `SSH_PORT`.
 - `pre-release.yml` / `release.yml`: **apenas o `GITHUB_TOKEN`** (automático). Nenhum
   PAT é necessário — o push do bump/tag na `main` usa `GITHUB_TOKEN` com
   `permissions: contents: write` (ok se a `main` não tiver branch protection
